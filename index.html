@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Pose Studio</title>
+<style>
+  body{margin:0;overflow:hidden;background:#0a0a0f;font-family:system-ui,sans-serif;color:#eee}
+  #ui{position:fixed;top:12px;left:12px;background:rgba(10,10,20,.85);padding:12px 14px;border-radius:10px;font-size:13px;backdrop-filter:blur(6px);width:230px}
+  #ui h3{margin:0 0 8px;font-size:14px;color:#f6a}
+  button{background:#1e1e2e;color:#eee;border:1px solid #3a3a55;border-radius:6px;padding:6px 10px;margin:2px;cursor:pointer;font-size:12px}
+  button:hover{background:#2a2a40}
+  button.on{background:#f6a;color:#111;border-color:#f6a}
+  #hud{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);background:rgba(10,10,20,.8);padding:8px 18px;border-radius:20px;font-size:13px}
+  #moan{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);font-size:64px;opacity:0;pointer-events:none;transition:opacity .3s;text-shadow:0 0 20px #f6a}
+</style>
+</head>
+<body>
+<div id="ui">
+  <h3>Настройки</h3>
+  <div><b>POV:</b></div>
+  <button id="pov1" class="on">1-е лицо</button>
+  <button id="pov2">3-е лицо</button>
+  <hr style="border-color:#333;margin:8px 0">
+  <div><b>Девушка:</b> <span id="gname">—</span></div>
+  <div id="poses"></div>
+  <div style="margin-top:8px"><b>Скорость:</b></div>
+  <button id="s1" class="on">медленно</button>
+  <button id="s2">быстро</button>
+</div>
+<div id="hud">WASD — ходить · E — взаимодействовать</div>
+<div id="moan">♥</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script>
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x14141f);
+scene.fog = new THREE.Fog(0x14141f, 8, 30);
+
+const cam = new THREE.PerspectiveCamera(70, innerWidth/innerHeight, 0.1, 100);
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+
+// lighting
+scene.add(new THREE.HemisphereLight(0xffccdd, 0x202030, 0.8));
+const key = new THREE.DirectionalLight(0xffe0f0, 1.1);
+key.position.set(5,10,5); key.castShadow = true;
+key.shadow.mapSize.set(1024,1024);
+scene.add(key);
+const rim = new THREE.PointLight(0xff66aa, 1.2, 20);
+rim.position.set(-5,4,-5); scene.add(rim);
+
+// floor
+const floor = new THREE.Mesh(
+  new THREE.PlaneGeometry(40,40),
+  new THREE.MeshStandardMaterial({color:0x2a2030, roughness:0.9})
+);
+floor.rotation.x = -Math.PI/2;
+floor.receiveShadow = true;
+scene.add(floor);
+
+// walls / rooms
+const wallMat = new THREE.MeshStandardMaterial({color:0x3a2a3a});
+for(let i=0;i<4;i++){
+  const w = new THREE.Mesh(new THREE.BoxGeometry(1,4,1), wallMat);
+  const a = i*Math.PI/2;
+  w.position.set(Math.cos(a)*12, 2, Math.sin(a)*12);
+  w.castShadow = true; scene.add(w);
+}
+
+// builder
+function capsule(r,h,mat){
+  const g = new THREE.CapsuleGeometry(r,h,8,16);
+  const m = new THREE.Mesh(g,mat); m.castShadow=true; return m;
+}
+function sphere(r,mat){
+  const m = new THREE.Mesh(new THREE.SphereGeometry(r,20,16),mat); m.castShadow=true; return m;
+}
+
+// skin/hair palettes
+const skins=[0xf1c9a5,0xd9a06b,0x8d5524,0xffdbac,0xe0ac69,0xc68642,0xf5d0b0,0xa1662f,0xffe0bd,0xbd8b6f];
+const hairs=[0x2a1a0a,0x5a2a0a,0xd4a04a,0x111111,0x8b3a1a,0x666666,0x3a1a1a,0xc9b037,0x4a2a4a,0x111111];
+const girls = [];
+
+// 10 girls in grid
+for(let i=0;i<10;i++){
+  const g = new THREE.Group();
+  const col = i%5, row = Math.floor(i/5);
+  g.position.set(-8 + col*4, 0, -4 + row*6);
+  g.rotation.y = Math.PI; // face center
+
+  const skin = new THREE.MeshStandardMaterial({color:skins[i], roughness:0.7});
+  const hair = new THREE.MeshStandardMaterial({color:hairs[i], roughness:0.85});
+  const lips = new THREE.MeshStandardMaterial({color:0xcc3366, roughness:0.4});
+
+  // legs
+  [-0.12,0.12].forEach((x,j)=>{
+    const l = capsule(0.09,0.6,skin); l.position.set(x,0.5,0); g.add(l);
+    const f = capsule(0.07,0.15,skin); f.position.set(x,0.12,0.05); g.add(f);
+  });
+  // hips
+  const hip = sphere(0.2,skin); hip.position.y=0.95; hip.scale.set(1.1,0.7,1); g.add(hip);
+  // torso
+  const tor = capsule(0.16,0.4,skin); tor.position.y=1.25; tor.scale.x=1.1; g.add(tor);
+  // chest
+  [-0.09,0.09].forEach(x=>{
+    const b = sphere(0.1,skin); b.position.set(x,1.38,0.14); g.add(b);
+    const n = sphere(0.025,lips); n.position.set(x,1.40,0.23); g.add(n);
+  });
+  // crotch (subtle shape)
+  const cr = sphere(0.07,skin); cr.position.set(0,0.82,0.12); cr.scale.set(1,0.6,0.6); g.add(cr);
+  // arms
+  [-0.28,0.28].forEach(x=>{
+    const a = capsule(0.06,0.45,skin); a.position.set(x,1.2,0); a.rotation.z=x<0?0.15:-0.15; g.add(a);
+    const h = sphere(0.06,skin); h.position.set(x*1.1,0.95,0); g.add(h);
+  });
+  // neck + head
+  const neck = capsule(0.05,0.06,skin); neck.position.y=1.55; g.add(neck);
+  const head = sphere(0.16,skin); head.position.y=1.72; head.scale.set(0.9,1.05,0.95); g.add(head);
+  // eyes
+  [-0.06,0.06].forEach(x=>{
+    const e = sphere(0.022,new THREE.MeshStandardMaterial({color:0x1a1a2a}));
+    e.position.set(x,1.74,0.14); g.add(e);
+  });
+  // mouth
+  const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.05,0.015,0.01), lips);
+  mouth.position.set(0,1.66,0.15); g.add(mouth);
+  // hair
+  const hcap = sphere(0.17,hair); hcap.position.y=1.75; hcap.scale.set(1.05,1,1.05); hcap.position.z=-0.02; g.add(hcap);
+  const hlong = capsule(0.13,0.4,hair); hlong.position.set(0,1.5,-0.1); hlong.scale.set(1,1,0.7); g.add(hlong);
+
+  // name tag
+  const canvas=document.createElement('canvas'); canvas.width=128; canvas.height=32;
+  const ctx=canvas.getContext('2d'); ctx.fillStyle='#f6a'; ctx.font='bold 20px sans-serif'; ctx.textAlign='center';
+  ctx.fillText('D'+(i+1),64,24);
+  const tex=new THREE.CanvasTexture(canvas);
+  const spr=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,transparent:true}));
+  spr.position.y=2.1; spr.scale.set(0.6,0.15,1); g.add(spr);
+
+  scene.add(g);
+  girls.push({group:g, name:'D'+(i+1), pose:'stand', t:0, baseY:g.position.y});
+}
+
+// player (first-person)
+const player = {
+  pos: new THREE.Vector3(0,1.6,6),
+  yaw: Math.PI, pitch: 0,
+  speed: 3,
+  near: null,
+  pov: 'fp',
+  thirdCam: new THREE.Vector3(),
+};
+
+// pose targets
+const POSES = {
+  doggy:      { label:'Раком',           hipY:0.85, lean:Math.PI/2.2, spread:0.35 },
+  missionary: { label:'Миссионерская',   hipY:0.55, lean:0,          spread:0.55 },
+  cowgirl:    { label:'Наездница',       hipY:1.15, lean:0,          spread:0.45 },
+  revcowgirl: { label:'Обратная наездница', hipY:1.15, lean:Math.PI, spread:0.45 },
+};
+
+let activePose = null;
+let activeGirl = null;
+let speedMode = 'slow';
+
+// UI
+const posesDiv = document.getElementById('poses');
+Object.keys(POSES).forEach(k=>{
+  const b = document.createElement('button');
+  b.textContent = POSES[k].label; b.dataset.pose=k;
+  b.onclick = ()=>{ if(activeGirl) applyPose(activeGirl,k); };
+  posesDiv.appendChild(b);
+});
+function clearPoseBtns(){ [...posesDiv.children].forEach(b=>b.classList.remove('on')); }
+function applyPose(g,k){
+  activePose = k;
+  clearPoseBtns();
+  const btn = posesDiv.querySelector(`[data-pose="${k}"]`);
+  if(btn) btn.classList.add('on');
+  g.pose = k; g.t = 0;
+}
+
+document.getElementById('pov1').onclick=()=>{ player.pov='fp'; document.getElementById('pov1').classList.add('on'); document.getElementById('pov2').classList.remove('on'); };
+document.getElementById('pov2').onclick=()=>{ player.pov='tp'; document.getElementById('pov2').classList.add('on'); document.getElementById('pov1').classList.remove('on'); };
+document.getElementById('s1').onclick=()=>{ speedMode='slow'; document.getElementById('s1').classList.add('on'); document.getElementById('s2').classList.remove('on'); };
+document.getElementById('s2').onclick=()=>{ speedMode='fast'; document.getElementById('s2').classList.add('on'); document.getElementById('s1').classList.remove('on'); };
+
+// input
+const keys={};
+addEventListener('keydown',e=>{ keys[e.code]=true;
+  if(e.code==='KeyE'){ tryInteract(); }
+  if(e.code==='Escape'){ activePose=null; activeGirl=null; clearPoseBtns(); document.getElementById('gname').textContent='—'; }
+});
+addEventListener('keyup',e=>keys[e.code]=false);
+addEventListener('mousemove',e=>{
+  if(document.pointerLockElement===renderer.domElement){
+    player.yaw -= e.movementX*0.0025;
+    player.pitch -= e.movementY*0.0025;
+    player.pitch = Math.max(-1.2, Math.min(1.2, player.pitch));
+  }
+});
+renderer.domElement.addEventListener('click',()=>{
+  if(!document.pointerLockElement) renderer.domElement.requestPointerLock();
+});
+
+function tryInteract(){
+  if(player.near && !activeGirl){
+    activeGirl = player.near;
+    document.getElementById('gname').textContent = activeGirl.name;
+    applyPose(activeGirl, 'missionary');
+  }
+}
+
+// moan
+const moanEl = document.getElementById('moan');
+const moans = ['ммм~','аах','оох~','да...','мнн~','ахх!','ещё~','о-ох'];
+let moanTimer = 0;
+function triggerMoan(){
+  moanEl.textContent = moans[Math.floor(Math.random()*moans.length)];
+  moanEl.style.opacity = '0.9';
+  setTimeout(()=>moanEl.style.opacity='0', 600);
+}
+
+// animation
+const clock = new THREE.Clock();
+let bob = 0;
+
+function updatePlayer(dt){
+  const fwd = new THREE.Vector3(-Math.sin(player.yaw),0,-Math.cos(player.yaw));
+  const right = new THREE.Vector3(Math.cos(player.yaw),0,-Math.sin(player.yaw));
+  const move = new THREE.Vector3();
+  if(keys.KeyW) move.add(fwd);
+  if(keys.KeyS) move.sub(fwd);
+  if(keys.KeyD) move.add(right);
+  if(keys.KeyA) move.sub(right);
+  if(move.lengthSq()>0){
+    move.normalize().multiplyScalar(player.speed*dt);
+    player.pos.add(move);
+    // clamp
+    const lim=11;
+    player.pos.x=Math.max(-lim,Math.min(lim,player.pos.x));
+    player.pos.z=Math.max(-lim,Math.min(lim,player.pos.z));
+  }
+
+  // find nearest girl
+  let best=null, bestD=2.2;
+  girls.forEach(g=>{
+    const d = player.pos.distanceTo(g.group.position);
+    if(d<bestD){ bestD=d; best=g; }
+  });
+  player.near = best;
+
+  // camera
+  if(player.pov==='fp' || !activeGirl){
+    cam.position.copy(player.pos);
+    const dir = new THREE.Vector3(
+      -Math.sin(player.yaw)*Math.cos(player.pitch),
+      Math.sin(player.pitch),
+      -Math.cos(player.yaw)*Math.cos(player.pitch)
+    );
+    cam.lookAt(cam.position.clone().add(dir));
+  } else {
+    // third person over active girl
+    const g = activeGirl.group.position;
+    const target = new THREE.Vector3(
+      g.x + Math.sin(player.yaw)*2.5,
+      g.y + 2.2,
+      g.z + Math.cos(player.yaw)*2.5
+    );
+    cam.position.lerp(target, 1-Math.pow(0.001,dt));
+    cam.lookAt(g.x, g.y+0.9, g.z);
+  }
+}
+
+function updateGirls(dt){
+  girls.forEach(g=>{
+    if(g.pose==='stand'){
+      g.group.position.y = g.baseY;
+      g.group.rotation.x = 0;
+      // idle sway
+      g.group.rotation.z = Math.sin(clock.elapsedTime + girls.indexOf(g))*0.02;
+      return;
+    }
+    const P = POSES[g.pose];
+    g.t += dt * (speedMode==='fast'?2.2:0.9);
+    const thrust = Math.sin(g.t*3)*0.08;
+    const bobAmt = Math.sin(g.t*3)*0.04;
+    g.group.rotation.x = P.lean;
+    g.group.position.y = g.baseY + P.hipY - 0.5 + bobAmt + (g.pose.includes('cowgirl')?thrust*0.3:0);
+
+    // leg spread
+    const legL = g.group.children[0], legR = g.group.children[1];
+    if(legL && legR){
+      legL.position.x = -P.spread*0.3;
+      legR.position.x =  P.spread*0.3;
+    }
+    if(g.pose==='missionary'){
+      g.group.rotation.x = -0.3;
+      g.group.position.y = g.baseY + 0.35;
+    }
+    if(g.pose==='doggy'){
+      g.group.rotation.x = Math.PI/2.2;
+      g.group.position.y = g.baseY + 0.5;
+    }
+    if(g.pose==='cowgirl'){
+      g.group.rotation.x = 0.1;
+      g.group.position.y = g.baseY + 0.6 + thrust*0.4;
+    }
+    if(g.pose==='revcowgirl'){
+      g.group.rotation.x = -0.1;
+      g.group.rotation.y = Math.PI;
+      g.group.position.y = g.baseY + 0.6 + thrust*0.4;
+    }
+    g.group.rotation.z = 0;
+
+    // moan timing
+    if(g===activeGirl){
+      moanTimer -= dt;
+      if(moanTimer<=0){
+        triggerMoan();
+        moanTimer = speedMode==='fast'? 0.6+Math.random()*0.4 : 1.4+Math.random()*0.8;
+      }
+    }
+  });
+}
+
+// highlight near girl
+function updateHighlight(){
+  girls.forEach(g=>{
+    const isNear = g===player.near && !activeGirl;
+    g.group.scale.setScalar(isNear?1.06:1);
+  });
+}
+
+addEventListener('resize',()=>{
+  cam.aspect = innerWidth/innerHeight;
+  cam.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+function loop(){
+  requestAnimationFrame(loop);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  updatePlayer(dt);
+  updateGirls(dt);
+  updateHighlight();
+  renderer.render(scene, cam);
+}
+loop();
+</script>
+</body>
+</html>
