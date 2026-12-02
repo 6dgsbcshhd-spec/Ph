@@ -2,352 +2,417 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<title>Pose Studio</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Комната десяти</title>
 <style>
-  body{margin:0;overflow:hidden;background:#0a0a0f;font-family:system-ui,sans-serif;color:#eee}
-  #ui{position:fixed;top:12px;left:12px;background:rgba(10,10,20,.85);padding:12px 14px;border-radius:10px;font-size:13px;backdrop-filter:blur(6px);width:230px}
-  #ui h3{margin:0 0 8px;font-size:14px;color:#f6a}
-  button{background:#1e1e2e;color:#eee;border:1px solid #3a3a55;border-radius:6px;padding:6px 10px;margin:2px;cursor:pointer;font-size:12px}
-  button:hover{background:#2a2a40}
-  button.on{background:#f6a;color:#111;border-color:#f6a}
-  #hud{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);background:rgba(10,10,20,.8);padding:8px 18px;border-radius:20px;font-size:13px}
-  #moan{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);font-size:64px;opacity:0;pointer-events:none;transition:opacity .3s;text-shadow:0 0 20px #f6a}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;background:#0b0a10;font-family:system-ui,-apple-system,sans-serif;color:#f0e6dc;user-select:none}
+canvas{display:block}
+#name{position:fixed;left:50%;top:20px;transform:translateX(-50%);font-size:12px;letter-spacing:3px;opacity:.45;text-transform:uppercase}
+#top{position:fixed;right:14px;top:14px;display:flex;gap:8px;z-index:10}
+#top div{padding:11px 15px;border-radius:12px;background:rgba(20,16,24,.78);border:1px solid rgba(255,255,255,.14);font-size:15px}
+#hint{position:fixed;left:50%;bottom:190px;transform:translateX(-50%);padding:12px 22px;border-radius:14px;background:rgba(20,16,24,.85);border:1px solid rgba(255,184,119,.35);font-size:14px;display:none;backdrop-filter:blur(8px);white-space:nowrap;z-index:9}
+#hint b{color:#ffb877}
+#stick{position:fixed;left:24px;bottom:30px;width:132px;height:132px;border-radius:50%;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.14);display:none}
+#knob{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;background:rgba(255,184,119,.55);border:1px solid rgba(255,255,255,.4)}
+.panel{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(92vw,380px);padding:20px;border-radius:20px;background:rgba(14,11,18,.95);border:1px solid rgba(255,184,119,.3);display:none;z-index:20;backdrop-filter:blur(10px)}
+.panel h2{font-size:16px;font-weight:600;margin-bottom:14px;color:#ffb877;letter-spacing:1px}
+.btn{display:block;width:100%;padding:14px;margin-bottom:9px;border-radius:12px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.13);color:#f0e6dc;font-size:15px;text-align:center}
+.btn:active{background:rgba(255,184,119,.25)}
+.btn.alt{border-color:rgba(255,120,120,.4);color:#ffb0b0}
 </style>
 </head>
 <body>
-<div id="ui">
-  <h3>Настройки</h3>
-  <div><b>POV:</b></div>
-  <button id="pov1" class="on">1-е лицо</button>
-  <button id="pov2">3-е лицо</button>
-  <hr style="border-color:#333;margin:8px 0">
-  <div><b>Девушка:</b> <span id="gname">—</span></div>
-  <div id="poses"></div>
-  <div style="margin-top:8px"><b>Скорость:</b></div>
-  <button id="s1" class="on">медленно</button>
-  <button id="s2">быстро</button>
-</div>
-<div id="hud">WASD — ходить · E — взаимодействовать</div>
-<div id="moan">♥</div>
+<div id="name">комната десяти</div>
+<div id="top"><div id="bSet">⚙</div></div>
+<div id="hint"></div>
+<div id="stick"><div id="knob"></div></div>
+<div class="panel" id="posePanel"><h2>выбери позу</h2><div id="poseList"></div><div class="btn alt" id="cancelPose">назад</div></div>
+<div class="panel" id="setPanel"><h2>настройки</h2><div class="btn" id="povBtn">POV: первое лицо</div><div class="btn" id="sndBtn">Стоны: вкл</div><div class="btn" id="tempoBtn">Темп: 1.0</div><div class="btn alt" id="closeSet">закрыть</div></div>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
 
-<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
-<script>
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x14141f);
-scene.fog = new THREE.Fog(0x14141f, 8, 30);
-
-const cam = new THREE.PerspectiveCamera(70, innerWidth/innerHeight, 0.1, 100);
-const renderer = new THREE.WebGLRenderer({antialias:true});
-renderer.setSize(innerWidth, innerHeight);
-renderer.shadowMap.enabled = true;
+const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth,innerHeight);
 document.body.appendChild(renderer.domElement);
 
-// lighting
-scene.add(new THREE.HemisphereLight(0xffccdd, 0x202030, 0.8));
-const key = new THREE.DirectionalLight(0xffe0f0, 1.1);
-key.position.set(5,10,5); key.castShadow = true;
-key.shadow.mapSize.set(1024,1024);
-scene.add(key);
-const rim = new THREE.PointLight(0xff66aa, 1.2, 20);
-rim.position.set(-5,4,-5); scene.add(rim);
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x0b0a10);
+scene.fog=new THREE.Fog(0x0b0a10,9,28);
 
-// floor
-const floor = new THREE.Mesh(
-  new THREE.PlaneGeometry(40,40),
-  new THREE.MeshStandardMaterial({color:0x2a2030, roughness:0.9})
-);
-floor.rotation.x = -Math.PI/2;
-floor.receiveShadow = true;
-scene.add(floor);
+const cam=new THREE.PerspectiveCamera(64,innerWidth/innerHeight,0.03,120);
+cam.rotation.order='YXZ';
+const player=new THREE.Group(); player.position.set(0,0,7.5); scene.add(player);
+player.add(cam); cam.position.set(0,1.62,0);
 
-// walls / rooms
-const wallMat = new THREE.MeshStandardMaterial({color:0x3a2a3a});
-for(let i=0;i<4;i++){
-  const w = new THREE.Mesh(new THREE.BoxGeometry(1,4,1), wallMat);
-  const a = i*Math.PI/2;
-  w.position.set(Math.cos(a)*12, 2, Math.sin(a)*12);
-  w.castShadow = true; scene.add(w);
+scene.add(new THREE.HemisphereLight(0x6a4a6a,0x140c18,1.0));
+const key=new THREE.DirectionalLight(0xffd8b0,1.15); key.position.set(4,9,5); scene.add(key);
+const rim=new THREE.DirectionalLight(0x7090ff,0.6); rim.position.set(-5,4,-6); scene.add(rim);
+const warm=new THREE.PointLight(0xff8a50,26,18,2); warm.position.set(0,3.6,0); scene.add(warm);
+
+const floor=new THREE.Mesh(new THREE.CircleGeometry(17,64),
+  new THREE.MeshStandardMaterial({color:0x1a1420,roughness:.85,metalness:.12}));
+floor.rotation.x=-Math.PI/2; scene.add(floor);
+const ring=new THREE.Mesh(new THREE.RingGeometry(5.0,5.15,96),
+  new THREE.MeshBasicMaterial({color:0x3a2438,side:THREE.DoubleSide}));
+ring.rotation.x=-Math.PI/2; ring.position.y=0.01; scene.add(ring);
+
+const SKINS=[0xf3c9a4,0xe8b58c,0xd39a72,0xa9724c,0x7d4a2c,0xf7dcc2];
+const HAIRS=[0x2a1a12,0x120d0a,0x6b3a1a,0xc9a05a,0x8a2a3a,0x1a1a22];
+const NAMES=['Алиса','Мила','Кира','Ева','Соня','Лера','Ника','Даша','Рита','Юля'];
+
+const POSES={
+stand:{pelvis:[0,.95,0],spine:[0,1.12,0],chest:[0,1.28,0],neck:[0,1.42,0],head:[0,1.55,0],
+ shL:[-.17,1.36,0],shR:[.17,1.36,0],elL:[-.23,1.10,.02],elR:[.23,1.10,.02],
+ haL:[-.25,.86,.06],haR:[.25,.86,.06],hiL:[-.11,.92,0],hiR:[.11,.92,0],
+ knL:[-.12,.52,.01],knR:[.12,.52,.01],ftL:[-.13,.06,.05],ftR:[.13,.06,.05],
+ bn:[0,0,1],boob:.9,vv:[0,-.03,.13],sa:[0,1,0]},
+missionary:{pelvis:[0,.32,0],spine:[0,.34,-.16],chest:[0,.36,-.34],neck:[0,.38,-.48],head:[0,.40,-.60],
+ shL:[-.17,.38,-.44],shR:[.17,.38,-.44],elL:[-.28,.22,-.28],elR:[.28,.22,-.28],
+ haL:[-.30,.36,-.06],haR:[.30,.36,-.06],hiL:[-.11,.32,0],hiR:[.11,.32,0],
+ knL:[-.26,.46,.26],knR:[.26,.46,.26],ftL:[-.32,.32,.54],ftR:[.32,.32,.54],
+ bn:[0,1,0],boob:1.0,vv:[0,.02,.14],sa:[0,0,1]},
+doggy:{pelvis:[0,.58,0],spine:[0,.64,.20],chest:[0,.70,.40],neck:[0,.74,.52],head:[0,.76,.64],
+ shL:[-.17,.68,.44],shR:[.17,.68,.44],elL:[-.20,.46,.30],elR:[.20,.46,.30],
+ haL:[-.20,.06,.28],haR:[.20,.06,.28],hiL:[-.11,.58,0],hiR:[.11,.58,0],
+ knL:[-.17,.30,-.28],knR:[.17,.30,-.28],ftL:[-.19,.06,-.56],ftR:[.19,.06,-.56],
+ bn:[0,-1,.25],boob:.95,vv:[0,-.02,-.14],sa:[0,0,1]},
+cowgirl:{pelvis:[0,.34,0],spine:[0,.52,.02],chest:[0,.70,.04],neck:[0,.80,.04],head:[0,.90,.04],
+ shL:[-.17,.76,.04],shR:[.17,.76,.04],elL:[-.24,.60,.14],elR:[.24,.60,.14],
+ haL:[-.22,.50,.26],haR:[.22,.50,.26],hiL:[-.11,.34,0],hiR:[.11,.34,0],
+ knL:[-.26,.24,.24],knR:[.26,.24,.24],ftL:[-.28,.06,-.12],ftR:[.28,.06,-.12],
+ bn:[0,.15,1],boob:1.0,vv:[0,-.02,.12],sa:[0,1,0]},
+reverse:{pelvis:[0,.34,0],spine:[0,.52,-.02],chest:[0,.70,-.04],neck:[0,.80,-.04],head:[0,.90,-.04],
+ shL:[-.17,.76,-.04],shR:[.17,.76,-.04],elL:[-.24,.60,-.14],elR:[.24,.60,-.14],
+ haL:[-.22,.50,-.26],haR:[.22,.50,-.26],hiL:[-.11,.34,0],hiR:[.11,.34,0],
+ knL:[-.26,.24,-.24],knR:[.26,.24,-.24],ftL:[-.28,.06,.12],ftR:[.28,.06,.12],
+ bn:[0,.15,-1],boob:1.0,vv:[0,-.02,-.12],sa:[0,1,0]}
+};
+const POSE_LIST=[['missionary','Миссионерская (в вагину)'],['doggy','Раком'],
+ ['cowgirl','Наездница'],['reverse','Обратная наездница']];
+const CAMANCHOR={
+ missionary:{p:[0,.62,.78],l:[0,.33,-.05]},
+ doggy:{p:[0,.70,-.78],l:[0,.54,-.05]},
+ cowgirl:{p:[0,.44,.90],l:[0,.70,.02]},
+ reverse:{p:[0,.44,-.90],l:[0,.70,-.02]}
+};
+
+const V=a=>new THREE.Vector3(a[0],a[1],a[2]);
+function limb(a,b,r,mat,parent){
+  const d=new THREE.Vector3().subVectors(b,a); const L=d.length();
+  const m=new THREE.Mesh(new THREE.CapsuleGeometry(r,Math.max(.001,L-2*r),4,10),mat);
+  m.position.copy(a).addScaledVector(d,.5);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),d.normalize());
+  parent.add(m); return m;
+}
+function ball(p,r,mat,parent,sx=1,sy=1,sz=1){
+  const m=new THREE.Mesh(new THREE.SphereGeometry(r,20,16),mat);
+  m.position.copy(p); m.scale.set(sx,sy,sz); parent.add(m); return m;
 }
 
-// builder
-function capsule(r,h,mat){
-  const g = new THREE.CapsuleGeometry(r,h,8,16);
-  const m = new THREE.Mesh(g,mat); m.castShadow=true; return m;
-}
-function sphere(r,mat){
-  const m = new THREE.Mesh(new THREE.SphereGeometry(r,20,16),mat); m.castShadow=true; return m;
+function buildBody(pk,skin,hair,dark){
+  const P=POSES[pk], g=new THREE.Group(), p=k=>V(P[k]);
+  ball(p('pelvis'),.135,skin,g,1.22,.92,1);
+  limb(p('pelvis'),p('chest'),.125,skin,g);
+  ball(p('chest'),.145,skin,g,1.06,.82,.72);
+  limb(p('chest'),p('neck'),.098,skin,g);
+  ball(p('neck'),.05,skin,g);
+  const head=p('head');
+  ball(head,.105,skin,g,.94,1.16,.98);
+  const hairBall=ball(head,.112,hair,g,.99,1.10,1.02);
+  hairBall.position.y+=.018; hairBall.position.z-=.014;
+  ball(head.clone().add(new THREE.Vector3(0,.004,.050)),.088,skin,g,.94,1.0,.72);
+  ball(head.clone().add(new THREE.Vector3(-.036,.012,.086)),.015,dark,g);
+  ball(head.clone().add(new THREE.Vector3( .036,.012,.086)),.015,dark,g);
+  const nose=new THREE.Mesh(new THREE.ConeGeometry(.015,.034,8),skin);
+  nose.position.copy(head).add(new THREE.Vector3(0,-.012,.100)); nose.rotation.x=Math.PI/2; g.add(nose);
+  ball(head.clone().add(new THREE.Vector3(0,-.046,.092)),.021,dark,g,1.4,.55,.5);
+  const hb=head.clone().add(new THREE.Vector3(0,.02,-.06));
+  limb(hb,hb.clone().add(new THREE.Vector3(0,-.36,-.07)),.085,hair,g);
+  const bn=V(P.bn).normalize(), chest=p('chest');
+  for(const s of [-1,1]){
+    const bp=chest.clone().add(new THREE.Vector3(s*.082,0,0)).addScaledVector(bn,.055);
+    ball(bp,.062*P.boob,skin,g,1,1,1);
+    ball(bp.clone().addScaledVector(bn,.058),.014,dark,g,1,1,.6);
+  }
+  for(const s of ['L','R']){
+    ball(p('sh'+s),.055,skin,g);
+    limb(p('sh'+s),p('el'+s),.045,skin,g);
+    limb(p('el'+s),p('ha'+s),.038,skin,g);
+    ball(p('ha'+s),.042,skin,g,1,.7,1.2);
+    limb(p('hi'+s),p('kn'+s),.075,skin,g);
+    ball(p('kn'+s),.058,skin,g);
+    limb(p('kn'+s),p('ft'+s),.058,skin,g);
+    ball(p('ft'+s),.05,skin,g,1,.6,1.6);
+  }
+  const vv=p('pelvis').clone().add(V(P.vv));
+  ball(vv,.055,dark,g,1,.8,.62);
+  const sa=V(P.sa).normalize();
+  limb(vv.clone().addScaledVector(sa,-.035),vv.clone().addScaledVector(sa,.035),.011,
+       new THREE.MeshStandardMaterial({color:0x6a2a30,roughness:.5}),g);
+  return g;
 }
 
-// skin/hair palettes
-const skins=[0xf1c9a5,0xd9a06b,0x8d5524,0xffdbac,0xe0ac69,0xc68642,0xf5d0b0,0xa1662f,0xffe0bd,0xbd8b6f];
-const hairs=[0x2a1a0a,0x5a2a0a,0xd4a04a,0x111111,0x8b3a1a,0x666666,0x3a1a1a,0xc9b037,0x4a2a4a,0x111111];
-const girls = [];
+const mkMat=(c,r=.72,m=.05)=>new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:m});
 
-// 10 girls in grid
+const girls=[];
 for(let i=0;i<10;i++){
-  const g = new THREE.Group();
-  const col = i%5, row = Math.floor(i/5);
-  g.position.set(-8 + col*4, 0, -4 + row*6);
-  g.rotation.y = Math.PI; // face center
-
-  const skin = new THREE.MeshStandardMaterial({color:skins[i], roughness:0.7});
-  const hair = new THREE.MeshStandardMaterial({color:hairs[i], roughness:0.85});
-  const lips = new THREE.MeshStandardMaterial({color:0xcc3366, roughness:0.4});
-
-  // legs
-  [-0.12,0.12].forEach((x,j)=>{
-    const l = capsule(0.09,0.6,skin); l.position.set(x,0.5,0); g.add(l);
-    const f = capsule(0.07,0.15,skin); f.position.set(x,0.12,0.05); g.add(f);
-  });
-  // hips
-  const hip = sphere(0.2,skin); hip.position.y=0.95; hip.scale.set(1.1,0.7,1); g.add(hip);
-  // torso
-  const tor = capsule(0.16,0.4,skin); tor.position.y=1.25; tor.scale.x=1.1; g.add(tor);
-  // chest
-  [-0.09,0.09].forEach(x=>{
-    const b = sphere(0.1,skin); b.position.set(x,1.38,0.14); g.add(b);
-    const n = sphere(0.025,lips); n.position.set(x,1.40,0.23); g.add(n);
-  });
-  // crotch (subtle shape)
-  const cr = sphere(0.07,skin); cr.position.set(0,0.82,0.12); cr.scale.set(1,0.6,0.6); g.add(cr);
-  // arms
-  [-0.28,0.28].forEach(x=>{
-    const a = capsule(0.06,0.45,skin); a.position.set(x,1.2,0); a.rotation.z=x<0?0.15:-0.15; g.add(a);
-    const h = sphere(0.06,skin); h.position.set(x*1.1,0.95,0); g.add(h);
-  });
-  // neck + head
-  const neck = capsule(0.05,0.06,skin); neck.position.y=1.55; g.add(neck);
-  const head = sphere(0.16,skin); head.position.y=1.72; head.scale.set(0.9,1.05,0.95); g.add(head);
-  // eyes
-  [-0.06,0.06].forEach(x=>{
-    const e = sphere(0.022,new THREE.MeshStandardMaterial({color:0x1a1a2a}));
-    e.position.set(x,1.74,0.14); g.add(e);
-  });
-  // mouth
-  const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.05,0.015,0.01), lips);
-  mouth.position.set(0,1.66,0.15); g.add(mouth);
-  // hair
-  const hcap = sphere(0.17,hair); hcap.position.y=1.75; hcap.scale.set(1.05,1,1.05); hcap.position.z=-0.02; g.add(hcap);
-  const hlong = capsule(0.13,0.4,hair); hlong.position.set(0,1.5,-0.1); hlong.scale.set(1,1,0.7); g.add(hlong);
-
-  // name tag
-  const canvas=document.createElement('canvas'); canvas.width=128; canvas.height=32;
-  const ctx=canvas.getContext('2d'); ctx.fillStyle='#f6a'; ctx.font='bold 20px sans-serif'; ctx.textAlign='center';
-  ctx.fillText('D'+(i+1),64,24);
-  const tex=new THREE.CanvasTexture(canvas);
-  const spr=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,transparent:true}));
-  spr.position.y=2.1; spr.scale.set(0.6,0.15,1); g.add(spr);
-
-  scene.add(g);
-  girls.push({group:g, name:'D'+(i+1), pose:'stand', t:0, baseY:g.position.y});
+  const a=i/10*Math.PI*2;
+  const grp=new THREE.Group();
+  grp.position.set(Math.sin(a)*5.5,0,Math.cos(a)*5.5);
+  grp.rotation.y=a+Math.PI;
+  const skin=mkMat(SKINS[i%SKINS.length]);
+  const hair=mkMat(HAIRS[i%HAIRS.length],.55);
+  const dark=mkMat(0x8a4a52,.5);
+  const body=buildBody('stand',skin,hair,dark);
+  grp.add(body); scene.add(grp);
+  girls.push({grp,body,skin,hair,dark,key:'stand',name:NAMES[i],seed:Math.random()*6.28});
 }
 
-// player (first-person)
-const player = {
-  pos: new THREE.Vector3(0,1.6,6),
-  yaw: Math.PI, pitch: 0,
-  speed: 3,
-  near: null,
-  pov: 'fp',
-  thirdCam: new THREE.Vector3(),
-};
+/* ---- узел: орган + цикл вставления ---- */
+const organMat=mkMat(0xd98f74,.6);
+const organ=new THREE.Group();
+const shaft=new THREE.Mesh(new THREE.CapsuleGeometry(.032,.20,6,14),organMat);
+shaft.position.y=.13; organ.add(shaft);
+const headM=new THREE.Mesh(new THREE.SphereGeometry(.036,16,12),mkMat(0xc97a63,.6));
+headM.position.y=.245; organ.add(headM);
+organ.visible=false;
+scene.add(organ);
 
-// pose targets
-const POSES = {
-  doggy:      { label:'Раком',           hipY:0.85, lean:Math.PI/2.2, spread:0.35 },
-  missionary: { label:'Миссионерская',   hipY:0.55, lean:0,          spread:0.55 },
-  cowgirl:    { label:'Наездница',       hipY:1.15, lean:0,          spread:0.45 },
-  revcowgirl: { label:'Обратная наездница', hipY:1.15, lean:Math.PI, spread:0.45 },
-};
+let phase=0, tempo=1.0, depthNow=0;
+const orgDir=new THREE.Vector3(), orgOrigin=new THREE.Vector3(), vvWorld=new THREE.Vector3();
 
-let activePose = null;
-let activeGirl = null;
-let speedMode = 'slow';
+/* ---------- состояние ---------- */
+let mode='walk', active=null, pov='fp', soundOn=true;
+let yaw=0,pitch=0,orbit=0;
+const look={x:0,y:0}, move={x:0,y:0};
 
-// UI
-const posesDiv = document.getElementById('poses');
-Object.keys(POSES).forEach(k=>{
-  const b = document.createElement('button');
-  b.textContent = POSES[k].label; b.dataset.pose=k;
-  b.onclick = ()=>{ if(activeGirl) applyPose(activeGirl,k); };
-  posesDiv.appendChild(b);
-});
-function clearPoseBtns(){ [...posesDiv.children].forEach(b=>b.classList.remove('on')); }
-function applyPose(g,k){
-  activePose = k;
-  clearPoseBtns();
-  const btn = posesDiv.querySelector(`[data-pose="${k}"]`);
-  if(btn) btn.classList.add('on');
-  g.pose = k; g.t = 0;
-}
-
-document.getElementById('pov1').onclick=()=>{ player.pov='fp'; document.getElementById('pov1').classList.add('on'); document.getElementById('pov2').classList.remove('on'); };
-document.getElementById('pov2').onclick=()=>{ player.pov='tp'; document.getElementById('pov2').classList.add('on'); document.getElementById('pov1').classList.remove('on'); };
-document.getElementById('s1').onclick=()=>{ speedMode='slow'; document.getElementById('s1').classList.add('on'); document.getElementById('s2').classList.remove('on'); };
-document.getElementById('s2').onclick=()=>{ speedMode='fast'; document.getElementById('s2').classList.add('on'); document.getElementById('s1').classList.remove('on'); };
-
-// input
+/* ---------- ввод ---------- */
 const keys={};
-addEventListener('keydown',e=>{ keys[e.code]=true;
-  if(e.code==='KeyE'){ tryInteract(); }
-  if(e.code==='Escape'){ activePose=null; activeGirl=null; clearPoseBtns(); document.getElementById('gname').textContent='—'; }
+addEventListener('keydown',e=>{
+  keys[e.code]=true;
+  if(e.code==='KeyE'&&mode==='walk'&&near) openPoses();
+  if(e.code==='Escape') closeAll();
 });
 addEventListener('keyup',e=>keys[e.code]=false);
-addEventListener('mousemove',e=>{
-  if(document.pointerLockElement===renderer.domElement){
-    player.yaw -= e.movementX*0.0025;
-    player.pitch -= e.movementY*0.0025;
-    player.pitch = Math.max(-1.2, Math.min(1.2, player.pitch));
-  }
-});
+addEventListener('mousemove',e=>{ if(document.pointerLockElement){yaw-=e.movementX*.0022;pitch-=e.movementY*.0022;} });
 renderer.domElement.addEventListener('click',()=>{
-  if(!document.pointerLockElement) renderer.domElement.requestPointerLock();
+  if(mode!=='pose'&&!document.pointerLockElement) renderer.domElement.requestPointerLock();
 });
 
-function tryInteract(){
-  if(player.near && !activeGirl){
-    activeGirl = player.near;
-    document.getElementById('gname').textContent = activeGirl.name;
-    applyPose(activeGirl, 'missionary');
+const stick=document.getElementById('stick'), knob=document.getElementById('knob');
+let sid=null, lid=null;
+addEventListener('touchstart',e=>{
+  for(const t of e.changedTouches){
+    if(t.clientX<innerWidth*0.45&&sid===null){
+      sid=t.identifier; stick.style.display='block';
+      stick.style.left=(t.clientX-66)+'px'; stick.style.bottom=(innerHeight-t.clientY-66)+'px';
+    } else if(lid===null){ lid=t.identifier; t._px=t.clientX; t._py=t.clientY; }
   }
+},{passive:true});
+addEventListener('touchmove',e=>{
+  for(const t of e.changedTouches){
+    if(t.identifier===sid){
+      const r=stick.getBoundingClientRect();
+      let dx=t.clientX-(r.left+66), dy=t.clientY-(r.top+66);
+      const d=Math.hypot(dx,dy), m=Math.min(d,46);
+      if(d>0){dx=dx/d*m;dy=dy/d*m;}
+      knob.style.transform=`translate(${dx}px,${dy}px)`;
+      move.x=dx/46; move.y=dy/46;
+    } else if(t.identifier===lid){
+      const dx=t.clientX-t._px, dy=t.clientY-t._py;
+      t._px=t.clientX; t._py=t.clientY;
+      if(mode==='pose'&&pov==='third'){orbit-=dx*.006;}
+      else{yaw-=dx*.005;pitch-=dy*.005;}
+    }
+  }
+},{passive:true});
+addEventListener('touchend',e=>{
+  for(const t of e.changedTouches){
+    if(t.identifier===sid){sid=null;move.x=0;move.y=0;knob.style.transform='';stick.style.display='none';}
+    if(t.identifier===lid) lid=null;
+  }
+},{passive:true});
+
+/* ---------- звук ---------- */
+let AC=null;
+const ac=()=>{ if(!AC) AC=new (window.AudioContext||window.webkitAudioContext)(); return AC; };
+function moan(intensity=1){
+  if(!soundOn) return;
+  const a=ac(), t=a.currentTime;
+  const len=Math.floor(a.sampleRate*0.8);
+  const buf=a.createBuffer(1,len,a.sampleRate);
+  const d=buf.getChannelData(0);
+  for(let i=0;i<len;i++) d[i]=(Math.random()*2-1)*0.8;
+  const src=a.createBufferSource(); src.buffer=buf;
+  const bp=a.createBiquadFilter(); bp.type='bandpass'; bp.Q.value=7;
+  const f0=(240+Math.random()*200)*(0.85+intensity*0.35);
+  bp.frequency.setValueAtTime(f0,t);
+  bp.frequency.exponentialRampToValueAtTime(f0*2.5,t+0.4);
+  bp.frequency.exponentialRampToValueAtTime(f0*0.85,t+0.72);
+  const g=a.createGain();
+  g.gain.setValueAtTime(.0001,t);
+  g.gain.exponentialRampToValueAtTime(.09+.18*intensity,t+0.09);
+  g.gain.exponentialRampToValueAtTime(.0001,t+0.72);
+  src.connect(bp); bp.connect(g); g.connect(a.destination);
+  src.start(t); src.stop(t+0.8);
 }
 
-// moan
-const moanEl = document.getElementById('moan');
-const moans = ['ммм~','аах','оох~','да...','мнн~','ахх!','ещё~','о-ох'];
-let moanTimer = 0;
-function triggerMoan(){
-  moanEl.textContent = moans[Math.floor(Math.random()*moans.length)];
-  moanEl.style.opacity = '0.9';
-  setTimeout(()=>moanEl.style.opacity='0', 600);
+/* ---------- интерфейс ---------- */
+const hint=document.getElementById('hint');
+const posePanel=document.getElementById('posePanel');
+const setPanel=document.getElementById('setPanel');
+const poseList=document.getElementById('poseList');
+POSE_LIST.forEach(([k,label])=>{
+  const b=document.createElement('div');
+  b.className='btn'; b.textContent=label;
+  b.onclick=()=>{ if(active) enterPose(active,k); };
+  poseList.appendChild(b);
+});
+document.getElementById('cancelPose').onclick=()=>{posePanel.style.display='none';if(mode==='menu')mode='walk';};
+document.getElementById('bSet').onclick=()=>{setPanel.style.display='block';};
+document.getElementById('closeSet').onclick=()=>{setPanel.style.display='none';};
+document.getElementById('povBtn').onclick=function(){
+  pov=pov==='fp'?'third':'fp';
+  this.textContent='POV: '+(pov==='fp'?'первое лицо':'свободная камера');
+};
+document.getElementById('sndBtn').onclick=function(){
+  soundOn=!soundOn; this.textContent='Стоны: '+(soundOn?'вкл':'выкл');
+};
+document.getElementById('tempoBtn').onclick=function(){
+  tempo=tempo>=2.0?1.0:tempo+0.25;
+  this.textContent='Темп: '+tempo.toFixed(2);
+};
+function openPoses(){ posePanel.style.display='block'; mode='menu'; }
+function closeAll(){ posePanel.style.display='none'; setPanel.style.display='none'; if(mode==='menu')mode='walk'; }
+
+/* ---------- позы ---------- */
+function enterPose(g,k){
+  posePanel.style.display='none';
+  g.grp.remove(g.body);
+  g.body=buildBody(k,g.skin,g.hair,g.dark);
+  g.grp.add(g.body);
+  g.key=k; active=g; mode='pose'; orbit=0; phase=0; depthNow=0;
+  organ.visible=true;
+  if(soundOn){ try{ac().resume();}catch(e){} moan(.6); }
+}
+function leavePose(){
+  if(!active) return;
+  active.grp.remove(active.body);
+  active.body=buildBody('stand',active.skin,active.hair,active.dark);
+  active.grp.add(active.body);
+  active.key='stand'; active=null; mode='walk';
+  organ.visible=false; cam.rotation.set(0,0,0);
 }
 
-// animation
-const clock = new THREE.Clock();
-let bob = 0;
+/* ---------- цикл ---------- */
+let near=null;
+const clock=new THREE.Clock();
+const camWorld=new THREE.Vector3(), lookWorld=new THREE.Vector3();
 
-function updatePlayer(dt){
-  const fwd = new THREE.Vector3(-Math.sin(player.yaw),0,-Math.cos(player.yaw));
-  const right = new THREE.Vector3(Math.cos(player.yaw),0,-Math.sin(player.yaw));
-  const move = new THREE.Vector3();
-  if(keys.KeyW) move.add(fwd);
-  if(keys.KeyS) move.sub(fwd);
-  if(keys.KeyD) move.add(right);
-  if(keys.KeyA) move.sub(right);
-  if(move.lengthSq()>0){
-    move.normalize().multiplyScalar(player.speed*dt);
-    player.pos.add(move);
-    // clamp
-    const lim=11;
-    player.pos.x=Math.max(-lim,Math.min(lim,player.pos.x));
-    player.pos.z=Math.max(-lim,Math.min(lim,player.pos.z));
+function tick(){
+  requestAnimationFrame(tick);
+  const dt=Math.min(clock.getDelta(),.05), t=clock.elapsedTime;
+
+  if(mode==='walk'||mode==='menu'){
+    let f=0,s=0;
+    if(keys.KeyW)f+=1; if(keys.KeyS)f-=1; if(keys.KeyA)s-=1; if(keys.KeyD)s+=1;
+    f-=move.y; s+=move.x;
+    const len=Math.hypot(f,s); if(len>1){f/=len;s/=len;}
+    const sp=3.0*dt, fx=-Math.sin(yaw), fz=-Math.cos(yaw);
+    player.position.x+=(fx*f + -fz*s)*sp;
+    player.position.z+=(fz*f + fx*s)*sp;
+    const r=Math.hypot(player.position.x,player.position.z);
+    if(r>8.4){ player.position.x*=8.4/r; player.position.z*=8.4/r; }
+
+    pitch=Math.max(-1.2,Math.min(1.2,pitch));
+    cam.rotation.set(pitch,yaw,0);
+    cam.position.set(0,1.62+Math.sin(t*7)*0.012,0);
+
+    near=null; let best=1e9;
+    for(const g of girls){
+      const d=Math.hypot(g.grp.position.x-player.position.x, g.grp.position.z-player.position.z);
+      if(d<best){best=d; near=g;}
+    }
+    if(best<2.7&&mode==='walk'){
+      hint.style.display='block';
+      hint.innerHTML='<b>'+near.name+'</b> — рядом · нажми чтобы подойти';
+      hint.onclick=openPoses;
+    } else hint.style.display='none';
+
+  } else if(mode==='pose'&&active){
+    const A=CAMANCHOR[active.key];
+    camWorld.set(...A.p); lookWorld.set(...A.l);
+    active.grp.localToWorld(camWorld);
+    active.grp.localToWorld(lookWorld);
+
+    // фазовый цикл: 0..1 вставление, 1..2 вывод
+    phase+=dt*2.1*tempo;
+    const cyc=phase%2;
+    const raw=cyc<1?cyc:2-cyc;
+    const ease=raw*raw*(3-2*raw);
+    depthNow=ease;
+
+    // корпус и таз следуют фазе
+    const bob=(ease-.5)*0.09;
+    active.body.position.set(0,Math.abs(bob)*0.5,bob*0.6);
+    if(active.key==='cowgirl'||active.key==='reverse'){
+      active.body.position.y=-bob*0.8;
+      active.body.position.z=0;
+    }
+
+    // точка входа
+    const vvLocal=V(POSES[active.key].vv).add(V(POSES[active.key].pelvis));
+    vvWorld.copy(vvLocal); active.grp.localToWorld(vvWorld);
+
+    // орган: от камеры к точке входа, ход по глубине
+    orgOrigin.copy(cam.position); player.localToWorld(orgOrigin);
+    orgDir.subVectors(vvWorld,orgOrigin).normalize();
+    const dist=orgOrigin.distanceTo(vvWorld);
+    const insert=0.02+0.145*depthNow;
+    const back=0.30-dist;
+    organ.position.copy(orgOrigin).addScaledVector(orgDir,Math.max(0,back-insert));
+    organ.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),orgDir);
+    organ.scale.set(1,1,1);
+
+    if(pov==='fp'){
+      cam.position.lerp(camWorld,0.25);
+      cam.lookAt(lookWorld);
+      cam.position.y+=Math.sin(t*9)*0.008*(0.4+depthNow);
+    } else {
+      const base=active.grp.position.clone().setY(0.55);
+      orbit+=dt*0.25;
+      const d=2.3;
+      cam.position.lerp(new THREE.Vector3(
+        base.x+Math.sin(orbit)*d, 1.15, base.z+Math.cos(orbit)*d),0.12);
+      cam.lookAt(base);
+    }
+
+    // стон на пике вставления
+    if(cyc<1&&raw>0.82&&!tick._peak){ tick._peak=true; moan(0.7+depthNow*0.5); }
+    if(raw<0.2) tick._peak=false;
+
+    hint.style.display='block';
+    hint.innerHTML='<b>'+active.name+'</b> · тап — сменить позу';
+    hint.onclick=()=>{ if(active){ posePanel.style.display='block'; mode='menu'; } };
   }
 
-  // find nearest girl
-  let best=null, bestD=2.2;
-  girls.forEach(g=>{
-    const d = player.pos.distanceTo(g.group.position);
-    if(d<bestD){ bestD=d; best=g; }
-  });
-  player.near = best;
-
-  // camera
-  if(player.pov==='fp' || !activeGirl){
-    cam.position.copy(player.pos);
-    const dir = new THREE.Vector3(
-      -Math.sin(player.yaw)*Math.cos(player.pitch),
-      Math.sin(player.pitch),
-      -Math.cos(player.yaw)*Math.cos(player.pitch)
-    );
-    cam.lookAt(cam.position.clone().add(dir));
-  } else {
-    // third person over active girl
-    const g = activeGirl.group.position;
-    const target = new THREE.Vector3(
-      g.x + Math.sin(player.yaw)*2.5,
-      g.y + 2.2,
-      g.z + Math.cos(player.yaw)*2.5
-    );
-    cam.position.lerp(target, 1-Math.pow(0.001,dt));
-    cam.lookAt(g.x, g.y+0.9, g.z);
+  for(const g of girls){
+    if(g===active) continue;
+    g.body.position.y=Math.sin(t*1.6+g.seed)*0.006;
   }
+
+  renderer.render(scene,cam);
 }
-
-function updateGirls(dt){
-  girls.forEach(g=>{
-    if(g.pose==='stand'){
-      g.group.position.y = g.baseY;
-      g.group.rotation.x = 0;
-      // idle sway
-      g.group.rotation.z = Math.sin(clock.elapsedTime + girls.indexOf(g))*0.02;
-      return;
-    }
-    const P = POSES[g.pose];
-    g.t += dt * (speedMode==='fast'?2.2:0.9);
-    const thrust = Math.sin(g.t*3)*0.08;
-    const bobAmt = Math.sin(g.t*3)*0.04;
-    g.group.rotation.x = P.lean;
-    g.group.position.y = g.baseY + P.hipY - 0.5 + bobAmt + (g.pose.includes('cowgirl')?thrust*0.3:0);
-
-    // leg spread
-    const legL = g.group.children[0], legR = g.group.children[1];
-    if(legL && legR){
-      legL.position.x = -P.spread*0.3;
-      legR.position.x =  P.spread*0.3;
-    }
-    if(g.pose==='missionary'){
-      g.group.rotation.x = -0.3;
-      g.group.position.y = g.baseY + 0.35;
-    }
-    if(g.pose==='doggy'){
-      g.group.rotation.x = Math.PI/2.2;
-      g.group.position.y = g.baseY + 0.5;
-    }
-    if(g.pose==='cowgirl'){
-      g.group.rotation.x = 0.1;
-      g.group.position.y = g.baseY + 0.6 + thrust*0.4;
-    }
-    if(g.pose==='revcowgirl'){
-      g.group.rotation.x = -0.1;
-      g.group.rotation.y = Math.PI;
-      g.group.position.y = g.baseY + 0.6 + thrust*0.4;
-    }
-    g.group.rotation.z = 0;
-
-    // moan timing
-    if(g===activeGirl){
-      moanTimer -= dt;
-      if(moanTimer<=0){
-        triggerMoan();
-        moanTimer = speedMode==='fast'? 0.6+Math.random()*0.4 : 1.4+Math.random()*0.8;
-      }
-    }
-  });
-}
-
-// highlight near girl
-function updateHighlight(){
-  girls.forEach(g=>{
-    const isNear = g===player.near && !activeGirl;
-    g.group.scale.setScalar(isNear?1.06:1);
-  });
-}
+tick();
 
 addEventListener('resize',()=>{
-  cam.aspect = innerWidth/innerHeight;
+  cam.aspect=innerWidth/innerHeight;
   cam.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
+  renderer.setSize(innerWidth,innerHeight);
 });
-
-function loop(){
-  requestAnimationFrame(loop);
-  const dt = Math.min(clock.getDelta(), 0.05);
-  updatePlayer(dt);
-  updateGirls(dt);
-  updateHighlight();
-  renderer.render(scene, cam);
-}
-loop();
 </script>
 </body>
 </html>
